@@ -1,0 +1,122 @@
+load("@bazel_skylib//rules:common_settings.bzl", "bool_flag")
+
+config_setting(
+    name="windows",
+    constraint_values=["@platforms//os:windows"],
+)
+
+config_setting(
+    name="linux",
+    constraint_values=["@platforms//os:linux"],
+)
+
+config_setting(
+    name="macos",
+    constraint_values=["@platforms//os:osx"],
+)
+
+bool_flag(
+    name="enable_json",
+    build_setting_default=False,  # Default: JSON disabled
+)
+
+config_setting(
+    name="json_enabled",
+    flag_values={
+        ":enable_json": "True",
+    },)
+
+config_setting(
+    name="json_disabled",
+    flag_values={
+        ":enable_json": "False",
+    },
+)
+
+genrule(
+    name="generate_config",
+    srcs=["include/gamepad/config.h.in"],
+    outs=["config.h"],
+    cmd="sed 's/#cmakedefine LGP_ENABLE_JSON/\\/\\* #undef LGP_ENABLE_JSON \\*\\//' $< > $@",
+    visibility=["//visibility:private"],
+)
+
+cc_library(
+    name="config_header",
+    hdrs=[":generate_config"],
+    include_prefix="gamepad",
+    visibility=["//visibility:public"],
+)
+
+WINDOWS_SRCS = ["src/windows/hook-xinput.cpp",
+                "src/windows/hook-dinput.cpp",
+                "src/windows/binding-xinput.cpp",
+                "src/windows/binding-dinput.cpp",
+                "src/windows/device-dinput.cpp",
+                "src/windows/device-xinput.cpp",]
+
+WINDOWS_HDRS = ["src/windows/device-xinput.hpp",
+                "src/windows/device-dinput.hpp",]
+WINDOWS_DEPS = []
+WINDOWS_LDEFS = ["UNICODE", "_UNICODE"]
+WINDOWS_LINKOPTS = ["-ldxinput8", "-ldxguid"]
+
+LINUX_SRCS = ["src/linux/hook-linux.cpp",
+              "src/linux/device-linux.cpp",
+              "src/linux/binding-linux.cpp",]
+
+LINUX_HDRS = ["src/linux/device-linux.hpp",]
+
+MACOS_SRCS = ["src/darwin/hook-darwin.cpp",]
+
+UNIX_LINKOPTS = ["-pthread"]
+
+# Linux only build
+# Static lib, no install, no json11
+# Not doing anything with gamepad.pc.in
+cc_library(
+    name="gamepad",
+    hdrs=["include/libgamepad.hpp",
+          "include/json/json11.hpp",
+          "include/gamepad/binding.hpp",
+          "include/gamepad/binding-default.hpp",
+          "include/gamepad/binding-dinput.hpp",
+          "include/gamepad/binding-linux.hpp",
+          "include/gamepad/binding-xinput.hpp",
+          "include/gamepad/device.hpp",
+          "include/gamepad/hook-dinput.hpp",
+          "include/gamepad/hook-linux.hpp",
+          "include/gamepad/hook-xinput.hpp",
+          "include/gamepad/hook.hpp",
+          "include/gamepad/log.hpp",] +
+          select({
+              ":windows": WINDOWS_HDRS,
+              ":linux": LINUX_HDRS,
+              ":macos": [],
+              "//conditions:default": LINUX_HDRS, }),
+    srcs=["src/binding-default.cpp",
+          "src/binding.cpp",
+          "src/device.cpp",
+          "src/hook.cpp",
+          "src/json11.cpp",
+          "src/log.cpp", ] +
+          select({
+              ":windows": WINDOWS_SRCS,
+              ":linux": LINUX_SRCS,
+              ":macos": MACOS_SRCS,
+              "//conditions:default": LINUX_SRCS, }),
+    includes=["include"],
+    linkopts=select({
+        ":windows": WINDOWS_LINKOPTS,
+        ":linux": UNIX_LINKOPTS,
+        ":macos": UNIX_LINKOPTS,
+        "//conditions:default": UNIX_LINKOPTS, }),
+    deps=[":config_header"],
+    local_defines=select({
+        ":json_enabled": ["LGP_ENABLE_JSON=ON"],
+        ":json_disabled": ["LGP_ENABLE_JSON=OFF"],
+    }) + select({
+        ":windows": WINDOWS_LDEFS,
+        "//conditions:default": [], }),
+,
+)

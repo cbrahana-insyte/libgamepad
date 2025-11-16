@@ -3,3 +3,8 @@ build*/
 *.tmp
 *.autosave
 config.h
+bazel-bin
+bazel-libgamepad
+bazel-out
+bazel-testlogs
+*.bazel.lock
